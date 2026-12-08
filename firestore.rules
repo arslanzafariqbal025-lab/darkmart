@@ -1,0 +1,684 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== GLOBAL HELPERS ====================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'darkmart804.uk@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isActiveUser(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data.status == 'active';
+    }
+
+    function approxEqual(a, b) {
+      return (a - b) <= 0.001 && (b - a) <= 0.001;
+    }
+
+    function isValidAtomicOrder(data) {
+      let prodPath = /databases/$(database)/documents/cardProducts/$(data.productId);
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      let prod = get(prodPath).data;
+      let prodAfter = getAfter(prodPath).data;
+      let userBefore = get(userPath).data;
+      let userAfter = getAfter(userPath).data;
+      return prod.isActive == true &&
+        userBefore.status == 'active' &&
+        approxEqual(data.unitPrice, prod.price) &&
+        approxEqual(data.unitTax, prod.taxFee) &&
+        approxEqual(data.unitBalance, prod.cardBalance) &&
+        approxEqual(data.totalPaid, (prod.price + prod.taxFee) * data.quantity) &&
+        userAfter.balance >= 0 &&
+        approxEqual(userAfter.balance, userBefore.balance - data.totalPaid) &&
+        prodAfter.availablePieces >= 0 &&
+        prodAfter.availablePieces == prod.availablePieces - data.quantity;
+    }
+
+    function isValidAtomicStockClaim(stockId, existingProductId, orderId) {
+      let orderPath = /databases/$(database)/documents/orders/$(orderId);
+      let orderAfter = getAfter(orderPath).data;
+      return existsAfter(orderPath) &&
+        orderAfter.userId == request.auth.uid &&
+        orderAfter.productId == existingProductId &&
+        stockId in orderAfter.stockIds;
+    }
+
+    // ==================== VALIDATION BLUEPRINTS ====================
+    function isValidAdminRole(data, docId) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.uid == docId &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data, docId) {
+      return data.keys().hasAll([
+          'uid', 'fullName', 'email', 'country', 'balance',
+          'totalSpent', 'totalDeposited', 'ordersCount', 'status',
+          'photoURL', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'fullName', 'email', 'country', 'balance',
+          'totalSpent', 'totalDeposited', 'ordersCount', 'status',
+          'photoURL', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == docId &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.country is string && data.country.size() <= 80 &&
+        data.balance is number && data.balance >= 0 && data.balance <= 10000000 &&
+        data.totalSpent is number && data.totalSpent >= 0 && data.totalSpent <= 100000000 &&
+        data.totalDeposited is number && data.totalDeposited >= 0 && data.totalDeposited <= 100000000 &&
+        data.ordersCount is number && data.ordersCount >= 0 && data.ordersCount <= 1000000 &&
+        data.status in ['active', 'blocked'] &&
+        data.photoURL is string && data.photoURL.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCardProduct(data) {
+      return data.keys().hasAll([
+          'title', 'category', 'network', 'description', 'imageUrl', 'cardBalance',
+          'price', 'taxFee', 'availablePieces', 'styleTheme', 'featured',
+          'isActive', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'category', 'network', 'description', 'imageUrl', 'cardBalance',
+          'price', 'taxFee', 'availablePieces', 'styleTheme', 'featured',
+          'isActive', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+        data.network is string && data.network.size() >= 1 && data.network.size() <= 40 &&
+        data.description is string && data.description.size() <= 600 &&
+        data.imageUrl is string && data.imageUrl.size() <= 200000 &&
+        data.cardBalance is number && data.cardBalance > 0 && data.cardBalance <= 100000 &&
+        data.price is number && data.price > 0 && data.price <= 100000 &&
+        data.taxFee is number && data.taxFee >= 0 && data.taxFee <= 1000 &&
+        data.availablePieces is number && data.availablePieces >= 0 && data.availablePieces <= 100000 &&
+        data.styleTheme in ['obsidian', 'gold', 'platinum', 'emerald', 'crimson', 'slate', 'bronze'] &&
+        data.featured is bool &&
+        data.isActive is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCardStock(data) {
+      return data.keys().hasAll([
+          'productId', 'label', 'status', 'soldToUid', 'orderId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'productId', 'label', 'status', 'soldToUid', 'orderId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.productId) &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 80 &&
+        data.status in ['available', 'sold'] &&
+        data.soldToUid is string && data.soldToUid.size() <= 128 &&
+        data.orderId is string && data.orderId.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCardSecret(data) {
+      return data.keys().hasAll([
+          'cardNumber', 'expiry', 'cvv', 'holderName', 'pin', 'billingAddress', 'notes', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'cardNumber', 'expiry', 'cvv', 'holderName', 'pin', 'billingAddress', 'notes', 'updatedAt'
+        ]) &&
+        data.cardNumber is string && data.cardNumber.size() >= 1 && data.cardNumber.size() <= 80 &&
+        data.expiry is string && data.expiry.size() <= 20 &&
+        data.cvv is string && data.cvv.size() <= 16 &&
+        data.holderName is string && data.holderName.size() <= 100 &&
+        data.pin is string && data.pin.size() <= 40 &&
+        data.billingAddress is string && data.billingAddress.size() <= 240 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'userId', 'userEmail', 'userName', 'productId', 'productTitle',
+          'category', 'quantity', 'unitBalance', 'unitPrice', 'unitTax',
+          'totalPaid', 'stockIds', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'userEmail', 'userName', 'productId', 'productTitle',
+          'category', 'quantity', 'unitBalance', 'unitPrice', 'unitTax',
+          'totalPaid', 'stockIds', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 160 &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100 &&
+        isValidId(data.productId) &&
+        data.productTitle is string && data.productTitle.size() >= 1 && data.productTitle.size() <= 120 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+        data.quantity is int && data.quantity >= 1 && data.quantity <= 10 &&
+        data.unitBalance is number && data.unitBalance > 0 && data.unitBalance <= 100000 &&
+        data.unitPrice is number && data.unitPrice > 0 && data.unitPrice <= 100000 &&
+        data.unitTax is number && data.unitTax >= 0 && data.unitTax <= 1000 &&
+        data.totalPaid is number && data.totalPaid > 0 && data.totalPaid <= 1000000 &&
+        data.stockIds is list && data.stockIds.size() == data.quantity &&
+        data.stockIds.size() >= 1 && data.stockIds.size() <= 10 &&
+        data.stockIds[0] is string && data.stockIds[0].size() <= 128 &&
+        data.status in ['delivered', 'refunded'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDeposit(data) {
+      return data.keys().hasAll([
+          'userId', 'userName', 'userEmail', 'method', 'amount', 'approvedAmount',
+          'transactionRef', 'hasProof', 'proofFileName', 'status', 'adminNote',
+          'timerExpiresAtMs', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'userName', 'userEmail', 'method', 'amount', 'approvedAmount',
+          'transactionRef', 'hasProof', 'proofFileName', 'status', 'adminNote',
+          'timerExpiresAtMs', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100 &&
+        data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 160 &&
+        data.method is string && data.method.size() >= 1 && data.method.size() <= 60 &&
+        data.amount is number && data.amount > 0 && data.amount <= 100000 &&
+        data.approvedAmount is number && data.approvedAmount >= 0 && data.approvedAmount <= 100000 &&
+        data.transactionRef is string && data.transactionRef.size() <= 120 &&
+        data.hasProof is bool &&
+        data.proofFileName is string && data.proofFileName.size() <= 160 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.adminNote is string && data.adminNote.size() <= 300 &&
+        data.timerExpiresAtMs is number && data.timerExpiresAtMs > 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDepositProof(data, docId) {
+      return data.keys().hasAll(['depositId', 'userId', 'imageData', 'createdAt']) &&
+        data.keys().hasOnly(['depositId', 'userId', 'imageData', 'createdAt']) &&
+        isValidId(data.depositId) &&
+        data.depositId == docId &&
+        isValidId(data.userId) &&
+        data.imageData is string && data.imageData.size() >= 1 && data.imageData.size() <= 450000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidBlog(data) {
+      return data.keys().hasAll([
+          'title', 'category', 'excerpt', 'content', 'coverImage',
+          'author', 'readTime', 'publishedDate', 'published', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'category', 'excerpt', 'content', 'coverImage',
+          'author', 'readTime', 'publishedDate', 'published', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+        data.excerpt is string && data.excerpt.size() >= 1 && data.excerpt.size() <= 400 &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 12000 &&
+        data.coverImage is string && data.coverImage.size() <= 200000 &&
+        data.author is string && data.author.size() >= 1 && data.author.size() <= 80 &&
+        data.readTime is string && data.readTime.size() >= 1 && data.readTime.size() <= 30 &&
+        data.publishedDate is string && data.publishedDate.size() >= 1 && data.publishedDate.size() <= 40 &&
+        data.published is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll([
+          'clientName', 'role', 'country', 'rating', 'comment', 'cardUsed',
+          'isActive', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'clientName', 'role', 'country', 'rating', 'comment', 'cardUsed',
+          'isActive', 'createdAt', 'updatedAt'
+        ]) &&
+        data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 80 &&
+        data.role is string && data.role.size() >= 1 && data.role.size() <= 80 &&
+        data.country is string && data.country.size() >= 1 && data.country.size() <= 60 &&
+        data.rating is number && data.rating >= 1 && data.rating <= 5 &&
+        data.comment is string && data.comment.size() >= 1 && data.comment.size() <= 500 &&
+        data.cardUsed is string && data.cardUsed.size() <= 80 &&
+        data.isActive is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeamMember(member) {
+      return member is map &&
+        member.keys().hasAll(['name', 'role', 'bio', 'imageUrl']) &&
+        member.keys().hasOnly(['name', 'role', 'bio', 'imageUrl']) &&
+        member.name is string && member.name.size() >= 1 && member.name.size() <= 100 &&
+        member.role is string && member.role.size() >= 1 && member.role.size() <= 80 &&
+        member.bio is string && member.bio.size() <= 600 &&
+        member.imageUrl is string && member.imageUrl.size() <= 200000;
+    }
+
+    function isValidSocialLinks(links) {
+      return links is map &&
+        links.keys().hasAll(['facebook', 'instagram', 'youtube', 'google', 'github', 'linkedin']) &&
+        links.keys().hasOnly(['facebook', 'instagram', 'youtube', 'google', 'github', 'linkedin']) &&
+        links.facebook is string && links.facebook.size() <= 300 &&
+        links.instagram is string && links.instagram.size() <= 300 &&
+        links.youtube is string && links.youtube.size() <= 300 &&
+        links.google is string && links.google.size() <= 300 &&
+        links.github is string && links.github.size() <= 300 &&
+        links.linkedin is string && links.linkedin.size() <= 300;
+    }
+
+    function isValidSiteConfigKeys(data) {
+      let allowed = [
+        'accentTheme', 'brandName', 'tagline', 'heroEyebrow', 'heroHeadline', 'heroSubtitle',
+        'heroImageUrl', 'heroCardLabel', 'heroCardSublabel', 'heroStats',
+        'defaultTaxFee', 'exchangeRateNote',
+        'featuredKicker', 'featuredHeading', 'featuredSubtitle',
+        'servicesKicker', 'servicesHeading', 'servicesSubtitle', 'services',
+        'aboutKicker', 'aboutTitle', 'aboutBody', 'aboutImageUrl', 'aboutHighlights',
+        'teamKicker', 'teamHeading', 'teamSubtitle', 'teamFounder', 'teamDirector',
+        'reviewsKicker', 'reviewsHeading', 'blogKicker', 'blogHeading',
+        'contactEmail', 'contactPhone', 'footerDescription', 'footerLegalNote', 'copyrightText',
+        'paymentMethods', 'socialLinks', 'updatedAt'
+      ];
+      return data.keys().hasAll(allowed) && data.keys().hasOnly(allowed);
+    }
+
+    function isValidSiteConfig(data) {
+      return isValidSiteConfigKeys(data) &&
+        data.accentTheme in ['emerald', 'sapphire', 'gold', 'crimson'] &&
+        data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 80 &&
+        data.tagline is string && data.tagline.size() <= 160 &&
+        data.heroEyebrow is string && data.heroEyebrow.size() <= 120 &&
+        data.heroHeadline is string && data.heroHeadline.size() >= 1 && data.heroHeadline.size() <= 180 &&
+        data.heroSubtitle is string && data.heroSubtitle.size() <= 500 &&
+        data.heroImageUrl is string && data.heroImageUrl.size() <= 200000 &&
+        data.heroCardLabel is string && data.heroCardLabel.size() <= 120 &&
+        data.heroCardSublabel is string && data.heroCardSublabel.size() <= 160 &&
+        data.heroStats is list && data.heroStats.size() <= 6 &&
+        (data.heroStats.size() == 0 || data.heroStats[0] is map) &&
+        data.defaultTaxFee is number && data.defaultTaxFee >= 0 && data.defaultTaxFee <= 1000 &&
+        data.exchangeRateNote is string && data.exchangeRateNote.size() <= 240 &&
+        data.featuredKicker is string && data.featuredKicker.size() <= 100 &&
+        data.featuredHeading is string && data.featuredHeading.size() <= 160 &&
+        data.featuredSubtitle is string && data.featuredSubtitle.size() <= 400 &&
+        data.servicesKicker is string && data.servicesKicker.size() <= 100 &&
+        data.servicesHeading is string && data.servicesHeading.size() <= 160 &&
+        data.servicesSubtitle is string && data.servicesSubtitle.size() <= 400 &&
+        data.services is list && data.services.size() <= 12 &&
+        (data.services.size() == 0 || data.services[0] is map) &&
+        data.aboutKicker is string && data.aboutKicker.size() <= 100 &&
+        data.aboutTitle is string && data.aboutTitle.size() <= 160 &&
+        data.aboutBody is string && data.aboutBody.size() <= 2000 &&
+        data.aboutImageUrl is string && data.aboutImageUrl.size() <= 200000 &&
+        data.aboutHighlights is list && data.aboutHighlights.size() <= 4 &&
+        (data.aboutHighlights.size() == 0 || data.aboutHighlights[0] is map) &&
+        data.teamKicker is string && data.teamKicker.size() <= 100 &&
+        data.teamHeading is string && data.teamHeading.size() <= 160 &&
+        data.teamSubtitle is string && data.teamSubtitle.size() <= 400 &&
+        isValidTeamMember(data.teamFounder) &&
+        isValidTeamMember(data.teamDirector) &&
+        data.reviewsKicker is string && data.reviewsKicker.size() <= 100 &&
+        data.reviewsHeading is string && data.reviewsHeading.size() <= 160 &&
+        data.blogKicker is string && data.blogKicker.size() <= 100 &&
+        data.blogHeading is string && data.blogHeading.size() <= 160 &&
+        data.contactEmail is string && data.contactEmail.size() <= 160 &&
+        data.contactPhone is string && data.contactPhone.size() <= 60 &&
+        data.footerDescription is string && data.footerDescription.size() <= 400 &&
+        data.footerLegalNote is string && data.footerLegalNote.size() <= 400 &&
+        data.copyrightText is string && data.copyrightText.size() <= 160 &&
+        data.paymentMethods is list && data.paymentMethods.size() <= 10 &&
+        (data.paymentMethods.size() == 0 || data.paymentMethods[0] is map) &&
+        isValidSocialLinks(data.socialLinks) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidContactMessage(data) {
+      return data.keys().hasAll(['userId', 'name', 'email', 'subject', 'message', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'name', 'email', 'subject', 'message', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.userId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 160 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 3000 &&
+        data.status in ['new', 'read', 'replied'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ==================== COLLECTION RULES ====================
+
+    // 1. Admins Role Collection
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && isOwner(adminUid);
+      allow get: if isValidId(adminUid) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(adminUid) && isValidAdminRole(incoming(), adminUid) &&
+        incoming().createdAt == request.time &&
+        isAdmin();
+      allow update: if false;
+      allow delete: if isValidId(adminUid) && isAdmin();
+    }
+
+    // 2. Users Collection (Strict PII & Wallet Isolation)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow get: if isValidId(userId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == request.auth.uid &&
+        incoming().balance == 0 &&
+        incoming().totalSpent == 0 &&
+        incoming().totalDeposited == 0 &&
+        incoming().ordersCount == 0 &&
+        incoming().status == 'active' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Tier 2A: Owner profile edit (only while active)
+          (isOwner(userId) && existing().status == 'active' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'country', 'photoURL', 'updatedAt'])) ||
+          // Tier 2B: Owner atomic balance deduction during card purchase (can NEVER increase balance)
+          (isOwner(userId) && existing().status == 'active' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'totalSpent', 'ordersCount', 'updatedAt']) &&
+            incoming().balance >= 0 &&
+            incoming().balance < existing().balance &&
+            approxEqual(incoming().totalSpent, existing().totalSpent + (existing().balance - incoming().balance)) &&
+            incoming().ordersCount == existing().ordersCount + 1) ||
+          // Tier 1: Admin adjustment / block / balance credit
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'balance', 'totalDeposited', 'totalSpent', 'ordersCount', 'status', 'fullName', 'country', 'updatedAt'
+          ]))
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 3. Card Products Catalog (Separate public vs admin clauses for clean query-planner evaluation)
+    match /cardProducts/{productId} {
+      allow get: if isValidId(productId) && existing().isActive == true;
+      allow get: if isValidId(productId) && isAdmin();
+      allow list: if resource.data.isActive == true;
+      allow list: if isAdmin();
+      allow create: if isValidId(productId) &&
+        isValidCardProduct(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isValidId(productId) &&
+        isValidCardProduct(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Tier 2: Verified active buyer atomic stock decrement tied to wallet deduction
+          (isVerified() && existing().isActive == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['availablePieces', 'updatedAt']) &&
+            incoming().availablePieces >= 0 &&
+            incoming().availablePieces < existing().availablePieces &&
+            (existing().availablePieces - incoming().availablePieces) <= 10 &&
+            isActiveUser(request.auth.uid) &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance <
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance) ||
+          // Tier 1: Admin full edit
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'network', 'description', 'imageUrl', 'cardBalance',
+            'price', 'taxFee', 'availablePieces', 'styleTheme', 'featured', 'isActive', 'updatedAt'
+          ]))
+        );
+      allow delete: if isValidId(productId) && isAdmin();
+    }
+
+    // 4. Card Stock Reservation Slots (Non-sensitive metadata only)
+    match /cardStock/{stockId} {
+      allow get: if isValidId(stockId) && isVerified() && (existing().status == 'available' || existing().soldToUid == request.auth.uid);
+      allow get: if isValidId(stockId) && isAdmin();
+      allow list: if isVerified() && resource.data.status == 'available';
+      allow list: if isVerified() && resource.data.soldToUid == request.auth.uid;
+      allow list: if isAdmin();
+      allow create: if isValidId(stockId) &&
+        isValidCardStock(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        existsAfter(/databases/$(database)/documents/cardProducts/$(incoming().productId));
+      allow update: if isValidId(stockId) &&
+        isValidCardStock(incoming()) &&
+        incoming().productId == existing().productId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Tier 2: Atomic purchase claim verified against newly written Order doc
+          (isVerified() &&
+            existing().status == 'available' &&
+            incoming().status == 'sold' &&
+            incoming().soldToUid == request.auth.uid &&
+            isValidId(incoming().orderId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'soldToUid', 'orderId', 'updatedAt']) &&
+            isActiveUser(request.auth.uid) &&
+            isValidAtomicStockClaim(stockId, existing().productId, incoming().orderId)) ||
+          // Tier 1: Admin override
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'label', 'status', 'soldToUid', 'orderId', 'updatedAt'
+          ]))
+        );
+      allow delete: if isValidId(stockId) && isAdmin();
+
+      // 5. Card Secret Details Subcollection (Master Gate Protected)
+      match /secret/{docId} {
+        allow get: if isValidId(stockId) && docId == 'details' &&
+          isVerified() &&
+          exists(/databases/$(database)/documents/cardStock/$(stockId)) &&
+          get(/databases/$(database)/documents/cardStock/$(stockId)).data.status == 'sold' &&
+          get(/databases/$(database)/documents/cardStock/$(stockId)).data.soldToUid == request.auth.uid;
+        allow get: if isValidId(stockId) && docId == 'details' && isAdmin();
+        allow list: if isAdmin();
+        allow create: if isValidId(stockId) && docId == 'details' &&
+          isValidCardSecret(incoming()) &&
+          incoming().updatedAt == request.time &&
+          isAdmin() &&
+          existsAfter(/databases/$(database)/documents/cardStock/$(stockId));
+        allow update: if isValidId(stockId) && docId == 'details' &&
+          isValidCardSecret(incoming()) &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'cardNumber', 'expiry', 'cvv', 'holderName', 'pin', 'billingAddress', 'notes', 'updatedAt'
+          ]) &&
+          isAdmin();
+        allow delete: if isValidId(stockId) && docId == 'details' && isAdmin();
+      }
+    }
+
+    // 6. Card Purchase Orders (Exact Price + Atomic Wallet Deduction Guard)
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isVerified() && existing().userId == request.auth.uid;
+      allow get: if isValidId(orderId) && isAdmin();
+      allow list: if isVerified() && resource.data.userId == request.auth.uid;
+      allow list: if isAdmin();
+      allow create: if isValidId(orderId) &&
+        isVerified() &&
+        isValidOrder(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'delivered' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isValidAtomicOrder(incoming());
+      allow update: if isValidId(orderId) &&
+        isValidOrder(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().productId == existing().productId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+        isAdmin();
+      allow delete: if isValidId(orderId) && isAdmin();
+    }
+
+    // 7. Deposit Requests (Manual Proof Approval Workflow)
+    match /deposits/{depositId} {
+      allow get: if isValidId(depositId) && isVerified() && existing().userId == request.auth.uid;
+      allow get: if isValidId(depositId) && isAdmin();
+      allow list: if isVerified() && resource.data.userId == request.auth.uid;
+      allow list: if isAdmin();
+      allow create: if isValidId(depositId) &&
+        isVerified() &&
+        isValidDeposit(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().approvedAmount == 0 &&
+        incoming().adminNote == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isActiveUser(request.auth.uid);
+      allow update: if isValidId(depositId) &&
+        isValidDeposit(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedAmount', 'adminNote', 'updatedAt']) &&
+        isAdmin();
+      allow delete: if isValidId(depositId) && isAdmin();
+    }
+
+    // 8. Deposit Proof Screenshots (On-demand single doc fetch, NO bulk list)
+    match /depositProofs/{depositId} {
+      allow get: if isValidId(depositId) && isVerified() && existing().userId == request.auth.uid;
+      allow get: if isValidId(depositId) && isAdmin();
+      allow list: if false;
+      allow create: if isValidId(depositId) &&
+        isVerified() &&
+        isValidDepositProof(incoming(), depositId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/deposits/$(depositId)) &&
+        getAfter(/databases/$(database)/documents/deposits/$(depositId)).data.userId == request.auth.uid;
+      allow update: if false;
+      allow delete: if isValidId(depositId) && isAdmin();
+    }
+
+    // 9. Editorial Blogs (Separate public vs admin clauses)
+    match /blogs/{blogId} {
+      allow get: if isValidId(blogId) && existing().published == true;
+      allow get: if isValidId(blogId) && isAdmin();
+      allow list: if resource.data.published == true;
+      allow list: if isAdmin();
+      allow create: if isValidId(blogId) &&
+        isValidBlog(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isValidId(blogId) &&
+        isValidBlog(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'excerpt', 'content', 'coverImage',
+          'author', 'readTime', 'publishedDate', 'published', 'updatedAt'
+        ]) &&
+        isAdmin();
+      allow delete: if isValidId(blogId) && isAdmin();
+    }
+
+    // 10. Client Reviews (Separate public vs admin clauses)
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId) && existing().isActive == true;
+      allow get: if isValidId(reviewId) && isAdmin();
+      allow list: if resource.data.isActive == true;
+      allow list: if isAdmin();
+      allow create: if isValidId(reviewId) &&
+        isValidReview(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isValidId(reviewId) &&
+        isValidReview(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'clientName', 'role', 'country', 'rating', 'comment', 'cardUsed', 'isActive', 'updatedAt'
+        ]) &&
+        isAdmin();
+      allow delete: if isValidId(reviewId) && isAdmin();
+    }
+
+    // 11. Global Site Config (A-to-Z editable settings, separate public vs admin clauses)
+    match /siteConfig/{configId} {
+      allow get: if isValidId(configId) && configId == 'main';
+      allow get: if isValidId(configId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(configId) &&
+        isValidSiteConfig(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isValidId(configId) &&
+        isValidSiteConfig(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow delete: if isValidId(configId) && isAdmin();
+    }
+
+    // 12. Contact Us Messages
+    match /contactMessages/{messageId} {
+      allow get: if isValidId(messageId) && isVerified() && existing().userId == request.auth.uid;
+      allow get: if isValidId(messageId) && isAdmin();
+      allow list: if isVerified() && resource.data.userId == request.auth.uid;
+      allow list: if isAdmin();
+      allow create: if isValidId(messageId) &&
+        isVerified() &&
+        isValidContactMessage(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'new' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(messageId) &&
+        isValidContactMessage(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+        isAdmin();
+      allow delete: if isValidId(messageId) && isAdmin();
+    }
+  }
+}

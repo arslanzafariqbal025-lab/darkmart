@@ -1,0 +1,308 @@
+{
+  "entities": {
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Trusted administrator role document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private customer account profile, wallet balance, and account status.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "country": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "balance": { "type": "number", "description": "Available USD wallet balance (>= 0)." },
+        "totalSpent": { "type": "number", "description": "Lifetime USD spent on virtual cards." },
+        "totalDeposited": { "type": "number", "description": "Lifetime approved USD deposits." },
+        "ordersCount": { "type": "number", "description": "Total delivered card orders." },
+        "status": { "type": "string", "enum": ["active", "blocked"] },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "country", "balance", "totalSpent", "totalDeposited", "ordersCount", "status", "photoURL", "createdAt", "updatedAt"]
+    },
+    "CardProduct": {
+      "title": "CardProduct",
+      "description": "Public virtual prepaid card catalog item with custom category, custom image link, balance, price, fee, and live stock count.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "network": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 600 },
+        "imageUrl": { "type": "string", "maxLength": 200000 },
+        "cardBalance": { "type": "number" },
+        "price": { "type": "number" },
+        "taxFee": { "type": "number" },
+        "availablePieces": { "type": "number" },
+        "styleTheme": { "type": "string", "enum": ["obsidian", "gold", "platinum", "emerald", "crimson", "slate", "bronze"] },
+        "featured": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "network", "description", "imageUrl", "cardBalance", "price", "taxFee", "availablePieces", "styleTheme", "featured", "isActive", "createdAt", "updatedAt"]
+    },
+    "CardStockSlot": {
+      "title": "CardStockSlot",
+      "description": "Non-sensitive card inventory slot tracking availability and ownership after sale.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["available", "sold"] },
+        "soldToUid": { "type": "string", "maxLength": 128 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "label", "status", "soldToUid", "orderId", "createdAt", "updatedAt"]
+    },
+    "CardSecretDetails": {
+      "title": "CardSecretDetails",
+      "description": "Restricted prepaid card credentials stored in a subcollection, readable only by Admin or verified buyer.",
+      "type": "object",
+      "properties": {
+        "cardNumber": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "expiry": { "type": "string", "maxLength": 20 },
+        "cvv": { "type": "string", "maxLength": 16 },
+        "holderName": { "type": "string", "maxLength": 100 },
+        "pin": { "type": "string", "maxLength": 40 },
+        "billingAddress": { "type": "string", "maxLength": 240 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cardNumber", "expiry", "cvv", "holderName", "pin", "billingAddress", "notes", "updatedAt"]
+    },
+    "CardOrder": {
+      "title": "CardOrder",
+      "description": "Confirmed purchase record linking buyer to assigned virtual card stock slot IDs.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "quantity": { "type": "number" },
+        "unitBalance": { "type": "number" },
+        "unitPrice": { "type": "number" },
+        "unitTax": { "type": "number" },
+        "totalPaid": { "type": "number" },
+        "stockIds": { "type": "array", "description": "Bounded list (1-10) of claimed CardStockSlot IDs." },
+        "status": { "type": "string", "enum": ["delivered", "refunded"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userEmail", "userName", "productId", "productTitle", "category", "quantity", "unitBalance", "unitPrice", "unitTax", "totalPaid", "stockIds", "status", "createdAt", "updatedAt"]
+    },
+    "DepositRequest": {
+      "title": "DepositRequest",
+      "description": "Customer RedotPay wallet top-up request with 10-minute verification timer and admin approval workflow.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "userEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "method": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "amount": { "type": "number" },
+        "approvedAmount": { "type": "number" },
+        "transactionRef": { "type": "string", "maxLength": 120 },
+        "hasProof": { "type": "boolean" },
+        "proofFileName": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "timerExpiresAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "userEmail", "method", "amount", "approvedAmount", "transactionRef", "hasProof", "proofFileName", "status", "adminNote", "timerExpiresAtMs", "createdAt", "updatedAt"]
+    },
+    "DepositProofImage": {
+      "title": "DepositProofImage",
+      "description": "On-demand payment receipt screenshot document separated from DepositRequest list queries.",
+      "type": "object",
+      "properties": {
+        "depositId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "imageData": { "type": "string", "minLength": 1, "maxLength": 450000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["depositId", "userId", "imageData", "createdAt"]
+    },
+    "BlogPost": {
+      "title": "BlogPost",
+      "description": "Customer reaction and editorial blog article published on the Home and Blog pages.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "excerpt": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 12000 },
+        "coverImage": { "type": "string", "maxLength": 200000 },
+        "author": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "readTime": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "publishedDate": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "excerpt", "content", "coverImage", "author", "readTime", "publishedDate", "published", "createdAt", "updatedAt"]
+    },
+    "ClientReview": {
+      "title": "ClientReview",
+      "description": "Verified card-buyer review testimonial displayed on the homepage.",
+      "type": "object",
+      "properties": {
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "country": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "cardUsed": { "type": "string", "maxLength": 80 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clientName", "role", "country", "rating", "comment", "cardUsed", "isActive", "createdAt", "updatedAt"]
+    },
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Global A-to-Z editable website configuration including theme preset, hero, stats, services, about, team, footer, RedotPay QR/UIDs, and social links.",
+      "type": "object",
+      "properties": {
+        "accentTheme": { "type": "string", "enum": ["emerald", "sapphire", "gold", "crimson"] },
+        "brandName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "tagline": { "type": "string", "maxLength": 160 },
+        "heroEyebrow": { "type": "string", "maxLength": 120 },
+        "heroHeadline": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "heroSubtitle": { "type": "string", "maxLength": 500 },
+        "heroImageUrl": { "type": "string", "maxLength": 200000 },
+        "heroCardLabel": { "type": "string", "maxLength": 120 },
+        "heroCardSublabel": { "type": "string", "maxLength": 160 },
+        "heroStats": { "type": "array" },
+        "defaultTaxFee": { "type": "number" },
+        "exchangeRateNote": { "type": "string", "maxLength": 240 },
+        "featuredKicker": { "type": "string", "maxLength": 100 },
+        "featuredHeading": { "type": "string", "maxLength": 160 },
+        "featuredSubtitle": { "type": "string", "maxLength": 400 },
+        "servicesKicker": { "type": "string", "maxLength": 100 },
+        "servicesHeading": { "type": "string", "maxLength": 160 },
+        "servicesSubtitle": { "type": "string", "maxLength": 400 },
+        "services": { "type": "array" },
+        "aboutKicker": { "type": "string", "maxLength": 100 },
+        "aboutTitle": { "type": "string", "maxLength": 160 },
+        "aboutBody": { "type": "string", "maxLength": 2000 },
+        "aboutImageUrl": { "type": "string", "maxLength": 200000 },
+        "aboutHighlights": { "type": "array" },
+        "teamKicker": { "type": "string", "maxLength": 100 },
+        "teamHeading": { "type": "string", "maxLength": 160 },
+        "teamSubtitle": { "type": "string", "maxLength": 400 },
+        "teamFounder": { "type": "object" },
+        "teamDirector": { "type": "object" },
+        "reviewsKicker": { "type": "string", "maxLength": 100 },
+        "reviewsHeading": { "type": "string", "maxLength": 160 },
+        "blogKicker": { "type": "string", "maxLength": 100 },
+        "blogHeading": { "type": "string", "maxLength": 160 },
+        "contactEmail": { "type": "string", "maxLength": 160 },
+        "contactPhone": { "type": "string", "maxLength": 60 },
+        "footerDescription": { "type": "string", "maxLength": 400 },
+        "footerLegalNote": { "type": "string", "maxLength": 400 },
+        "copyrightText": { "type": "string", "maxLength": 160 },
+        "paymentMethods": { "type": "array" },
+        "socialLinks": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "accentTheme", "brandName", "tagline", "heroEyebrow", "heroHeadline", "heroSubtitle",
+        "heroImageUrl", "heroCardLabel", "heroCardSublabel", "heroStats",
+        "defaultTaxFee", "exchangeRateNote",
+        "featuredKicker", "featuredHeading", "featuredSubtitle",
+        "servicesKicker", "servicesHeading", "servicesSubtitle", "services",
+        "aboutKicker", "aboutTitle", "aboutBody", "aboutImageUrl", "aboutHighlights",
+        "teamKicker", "teamHeading", "teamSubtitle", "teamFounder", "teamDirector",
+        "reviewsKicker", "reviewsHeading", "blogKicker", "blogHeading",
+        "contactEmail", "contactPhone", "footerDescription", "footerLegalNote", "copyrightText",
+        "paymentMethods", "socialLinks", "updatedAt"
+      ]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Customer inquiry submitted via Contact Us page for Admin Panel inbox review.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "status": { "type": "string", "enum": ["new", "read", "replied"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "email", "subject", "message", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Additional administrator role assignments."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles containing PII and USD wallet balances."
+    },
+    "/cardProducts/{productId}": {
+      "schema": { "$ref": "#/entities/CardProduct" },
+      "description": "Virtual prepaid card catalog products."
+    },
+    "/cardStock/{stockId}": {
+      "schema": { "$ref": "#/entities/CardStockSlot" },
+      "description": "Non-sensitive inventory reservation slots."
+    },
+    "/cardStock/{stockId}/secret/{docId}": {
+      "schema": { "$ref": "#/entities/CardSecretDetails" },
+      "description": "Restricted card voucher credentials readable only by admin or owning buyer."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/CardOrder" },
+      "description": "Completed customer card purchase records."
+    },
+    "/deposits/{depositId}": {
+      "schema": { "$ref": "#/entities/DepositRequest" },
+      "description": "Customer wallet deposit verification requests."
+    },
+    "/depositProofs/{depositId}": {
+      "schema": { "$ref": "#/entities/DepositProofImage" },
+      "description": "Compressed screenshot image proofs fetched on demand."
+    },
+    "/blogs/{blogId}": {
+      "schema": { "$ref": "#/entities/BlogPost" },
+      "description": "Editorial blog articles."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ClientReview" },
+      "description": "Client review testimonials."
+    },
+    "/siteConfig/{configId}": {
+      "schema": { "$ref": "#/entities/SiteConfig" },
+      "description": "Global A-to-Z site settings document (id: main)."
+    },
+    "/contactMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Support inquiries submitted via Contact Us."
+    }
+  }
+}

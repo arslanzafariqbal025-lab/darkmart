@@ -1,0 +1,6 @@
+{
+  "name": "Dark Mart — Virtual Cards & Digital Commerce",
+  "description": "Licensed international virtual prepaid cards storefront with instant delivery, RedotPay funding, and full admin control.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
